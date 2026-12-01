@@ -1,0 +1,456 @@
+<meta charset="utf-8">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Rà Soát Nội Dung Decom</title>
+<style>
+/* layout: header tổng quan -> 3 biểu đồ -> bảng bài viết lọc được -> gợi ý liên kết nội bộ -> định hướng tối ưu */
+:root{
+  --bg:#f3f1ee; --bg-raised:#ffffff; --fg:#1c1b22; --fg-muted:#6b6878;
+  --border:#e3e0da; --accent:#be1c5e; --accent-soft:#fbe4ee;
+  --good:#1f8a5f; --good-soft:#e3f5ec;
+  --warn:#b8750a; --warn-soft:#fbedd4;
+  --bad:#c23b2e; --bad-soft:#fbe3e0;
+  --mono:'DM Mono', ui-monospace, 'SF Mono', monospace;
+  --disp:'Space Grotesk', Inter, sans-serif;
+  --body:'Inter', sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#15141a; --bg-raised:#201f27; --fg:#eeedf3; --fg-muted:#9b97a8;
+    --border:#333140; --accent:#ff6fa3; --accent-soft:#3a1d2a;
+    --good:#54d69c; --good-soft:#133527;
+    --warn:#f0b64e; --warn-soft:#3a2a10;
+    --bad:#ff7a68; --bad-soft:#3a1c17;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#15141a; --bg-raised:#201f27; --fg:#eeedf3; --fg-muted:#9b97a8;
+  --border:#333140; --accent:#ff6fa3; --accent-soft:#3a1d2a;
+  --good:#54d69c; --good-soft:#133527;
+  --warn:#f0b64e; --warn-soft:#3a2a10;
+  --bad:#ff7a68; --bad-soft:#3a1c17;
+  color-scheme: dark;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--body);line-height:1.5;
+  padding-left:max(16px, env(safe-area-inset-left,0px));padding-right:max(16px, env(safe-area-inset-right,0px));}
+h1,h2,h3{font-family:var(--disp);text-wrap:balance;margin:0}
+.wrap{max-width:1180px;margin:0 auto;padding-block:28px 60px}
+.eyebrow{font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--accent);font-weight:600}
+header.top{display:flex;flex-wrap:wrap;gap:20px;justify-content:space-between;align-items:flex-end;margin-bottom:26px}
+header.top h1{font-size:clamp(26px,4vw,36px);margin-top:6px}
+header.top p{color:var(--fg-muted);max-width:60ch;margin-top:8px;font-size:14.5px}
+.site-tag{font-family:var(--mono);font-size:12.5px;color:var(--fg-muted);border:1px solid var(--border);padding:4px 10px;border-radius:99px}
+
+.scorebar{display:flex;align-items:center;gap:16px;background:var(--bg-raised);border:1px solid var(--border);border-radius:16px;padding:16px 20px;min-width:230px}
+.scorebar .num{font-family:var(--disp);font-size:40px;font-weight:600;line-height:1}
+.scorebar .sub{font-size:12px;color:var(--fg-muted);margin-top:2px}
+.ring{width:58px;height:58px;flex:none}
+
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:22px 0 30px}
+.card{background:var(--bg-raised);border:1px solid var(--border);border-radius:14px;padding:14px 16px}
+.card .v{font-family:var(--disp);font-size:26px;font-weight:600;font-variant-numeric:tabular-nums}
+.card .l{font-size:12.5px;color:var(--fg-muted);margin-top:4px}
+.card.bad .v{color:var(--bad)} .card.warn .v{color:var(--warn)} .card.good .v{color:var(--good)}
+
+section{margin:38px 0}
+section > h2{font-size:19px;display:flex;align-items:center;gap:10px;margin-bottom:4px}
+section > h2 .n{font-family:var(--mono);font-size:12px;color:var(--fg-muted);font-weight:400}
+section > .desc{color:var(--fg-muted);font-size:13.5px;margin-bottom:16px;max-width:70ch}
+
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.chartbox{background:var(--bg-raised);border:1px solid var(--border);border-radius:14px;padding:16px}
+.chartbox h3{font-size:13.5px;margin-bottom:10px;font-weight:600}
+.chartbox svg{width:100%;height:auto;overflow:visible}
+.bar-label{font-size:9.5px;fill:var(--fg-muted);font-family:var(--body)}
+.bar-value{font-size:9.5px;fill:var(--fg);font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}
+.toolbar input[type=search]{flex:1;min-width:180px;background:var(--bg-raised);border:1px solid var(--border);color:var(--fg);
+  border-radius:10px;padding:9px 12px;font-size:13.5px;font-family:var(--body)}
+.toolbar select{background:var(--bg-raised);border:1px solid var(--border);color:var(--fg);border-radius:10px;padding:9px 12px;font-size:13.5px}
+.toolbar button.chip{background:var(--bg-raised);border:1px solid var(--border);color:var(--fg-muted);border-radius:99px;
+  padding:7px 13px;font-size:12.5px;cursor:pointer}
+.toolbar button.chip[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
+
+table{width:100%;border-collapse:collapse;font-size:13px}
+.tablewrap{overflow-x:auto;border:1px solid var(--border);border-radius:14px}
+th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--fg-muted);
+  padding:10px 12px;border-bottom:1px solid var(--border);white-space:nowrap;cursor:pointer;user-select:none}
+th:hover{color:var(--fg)}
+td{padding:10px 12px;border-bottom:1px solid var(--border);vertical-align:middle}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:var(--accent-soft)}
+td.title{min-width:220px;max-width:340px}
+td.title .t{font-weight:600;display:block;line-height:1.3}
+td.title .u{color:var(--fg-muted);font-size:11px;font-family:var(--mono)}
+.pill{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:99px;font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.pill.good{background:var(--good-soft);color:var(--good)}
+.pill.warn{background:var(--warn-soft);color:var(--warn)}
+.pill.bad{background:var(--bad-soft);color:var(--bad)}
+.dot{width:7px;height:7px;border-radius:50%;flex:none}
+.dot.good{background:var(--good)} .dot.warn{background:var(--warn)} .dot.bad{background:var(--bad)}
+.num-cell{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:right}
+.muted{color:var(--fg-muted)}
+
+.pairs-grid{display:grid;gap:10px}
+.pair-card{background:var(--bg-raised);border:1px solid var(--border);border-radius:12px;padding:13px 16px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.pair-card .titles{flex:1;min-width:220px;display:flex;flex-direction:column;gap:4px;font-size:13px}
+.pair-card .titles a{color:var(--fg);text-decoration:none}
+.pair-card .titles a:hover{color:var(--accent)}
+.pair-card .arrow{color:var(--fg-muted);font-size:12px}
+.sim-badge{font-family:var(--mono);font-size:12px;background:var(--accent-soft);color:var(--accent);padding:4px 10px;border-radius:99px;flex:none}
+
+.reco{display:grid;gap:12px}
+.reco-item{display:flex;gap:14px;background:var(--bg-raised);border:1px solid var(--border);border-radius:14px;padding:16px 18px}
+.reco-item .badge{font-family:var(--disp);font-weight:700;font-size:15px;width:30px;height:30px;border-radius:9px;
+  display:flex;align-items:center;justify-content:center;flex:none}
+.reco-item.p1 .badge{background:var(--bad-soft);color:var(--bad)}
+.reco-item.p2 .badge{background:var(--warn-soft);color:var(--warn)}
+.reco-item.p3 .badge{background:var(--good-soft);color:var(--good)}
+.reco-item h4{font-size:14.5px;margin-bottom:4px}
+.reco-item p{font-size:13px;color:var(--fg-muted)}
+.reco-item .stat{font-family:var(--mono);color:var(--fg);font-weight:600}
+
+dialog#detail{border:none;border-radius:18px;padding:0;background:var(--bg-raised);color:var(--fg);max-width:560px;width:92vw;
+  box-shadow:0 20px 60px rgba(0,0,0,.35)}
+dialog#detail::backdrop{background:rgba(0,0,0,.5)}
+#detail .inner{padding:22px 24px 24px;max-height:82vh;overflow-y:auto}
+#detail h3{font-size:18px;margin-bottom:4px}
+#detail .u{font-family:var(--mono);font-size:11.5px;color:var(--fg-muted);word-break:break-all}
+#detail .scores{display:flex;gap:10px;margin:16px 0}
+#detail .scores div{flex:1;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px;text-align:center}
+#detail .scores .v{font-family:var(--disp);font-size:20px;font-weight:700}
+#detail .scores .l{font-size:10.5px;color:var(--fg-muted);text-transform:uppercase}
+#detail ul.issues{list-style:none;padding:0;display:grid;gap:8px;margin:10px 0 18px}
+#detail ul.issues li{font-size:13px;display:flex;gap:8px;align-items:flex-start}
+#detail ul.issues li::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--bad);margin-top:6px;flex:none}
+#detail .kw{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:18px}
+#detail .kw span{background:var(--bg);border:1px solid var(--border);border-radius:99px;padding:3px 10px;font-size:11.5px;color:var(--fg-muted)}
+#detail .related a{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);
+  text-decoration:none;color:var(--fg);font-size:13px}
+#detail .related a:last-child{border-bottom:none}
+#detail .closebtn{position:absolute;top:14px;right:16px;background:none;border:none;color:var(--fg-muted);font-size:20px;cursor:pointer}
+#detail{position:relative}
+
+footer.note{margin-top:40px;font-size:12px;color:var(--fg-muted);border-top:1px solid var(--border);padding-top:16px}
+@media (max-width:640px){
+  .scorebar{min-width:0;width:100%}
+  header.top{flex-direction:column;align-items:flex-start}
+}
+</style>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+<div class="wrap">
+  <header class="top">
+    <div>
+      <div class="eyebrow">Content Intelligence · decom.vn</div>
+      <h1>Rà soát nội dung &amp; mối liên hệ GEO</h1>
+      <p>118 bài viết thu thập từ sitemap.xml của Decom MCN, chấm điểm SEO / AEO / GEO theo khung tiêu chí bên dưới, và gợi ý các cặp bài nên liên kết nội bộ dựa trên độ tương đồng chủ đề.</p>
+    </div>
+    <div class="scorebar">
+      <svg class="ring" viewBox="0 0 42 42" id="ringOverall"></svg>
+      <div>
+        <div class="num" id="scoreOverall">–</div>
+        <div class="sub">Điểm trung bình / 100</div>
+      </div>
+    </div>
+  </header>
+
+  <div class="cards" id="summaryCards"></div>
+
+  <section>
+    <h2>Tổng quan dữ liệu <span class="n">3 biểu đồ</span></h2>
+    <p class="desc">Nhịp đăng bài theo ngày thực tế (trích từ nội dung), phân bố độ dài bài viết, và phân bố điểm tổng theo nhóm.</p>
+    <div class="charts">
+      <div class="chartbox"><h3>Số bài đăng theo ngày</h3><svg id="chartPublish" viewBox="0 0 320 170"></svg></div>
+      <div class="chartbox"><h3>Phân bố độ dài bài viết (số từ)</h3><svg id="chartWordcount" viewBox="0 0 320 170"></svg></div>
+      <div class="chartbox"><h3>Phân bố điểm tổng (SEO+AEO+GEO)/3</h3><svg id="chartScore" viewBox="0 0 320 170"></svg></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Danh sách bài viết <span class="n" id="tableCount"></span></h2>
+    <p class="desc">Lọc theo mức điểm hoặc tìm theo tiêu đề. Bấm vào một dòng để xem chi tiết vấn đề và các bài nên liên kết tới.</p>
+    <div class="toolbar">
+      <input type="search" id="search" placeholder="Tìm theo tiêu đề hoặc URL…">
+      <button class="chip" data-filter="all" aria-pressed="true">Tất cả</button>
+      <button class="chip" data-filter="noheading">Thiếu heading</button>
+      <button class="chip" data-filter="nolink">Không link nội bộ</button>
+      <button class="chip" data-filter="short">Bài ngắn (&lt;300 từ)</button>
+      <button class="chip" data-filter="good">Điểm tốt (≥70)</button>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead>
+          <tr>
+            <th data-sort="title">Bài viết</th>
+            <th data-sort="published">Ngày đăng</th>
+            <th data-sort="word_count">Số từ</th>
+            <th data-sort="heading_count">Heading</th>
+            <th data-sort="internal_links">Link nội bộ</th>
+            <th data-sort="external_links">Link ngoài</th>
+            <th data-sort="score_total">Điểm tổng</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Gợi ý liên kết nội bộ <span class="n">30 cặp tương đồng cao nhất</span></h2>
+    <p class="desc">Tính bằng độ tương đồng từ khóa (TF-IDF) giữa nội dung các bài — đây là các cặp chủ đề gần nhau nhất nhưng hiện website gần như không có liên kết nội bộ nào. Thêm liên kết giữa các cặp này là cách nhanh để dựng cụm chủ đề (topic cluster), có lợi cho cả SEO lẫn GEO.</p>
+    <div class="pairs-grid" id="pairsGrid"></div>
+  </section>
+
+  <section>
+    <h2>Định hướng tối ưu GEO</h2>
+    <p class="desc">Xếp theo mức ưu tiên, dựa trực tiếp trên số liệu đã rà soát ở trên.</p>
+    <div class="reco" id="recoList"></div>
+  </section>
+
+  <footer class="note">
+    Dữ liệu cào từ sitemap.xml → sitemap-news.xml / sitemap-article.xml của decom.vn. Điểm số là khung tham khảo tự xây dựng (không phải thuật toán xếp hạng chính thức của Google hay bất kỳ AI answer engine nào), dùng để so sánh tương đối giữa các bài trong nội bộ website này.
+  </footer>
+</div>
+
+<dialog id="detail">
+  <div class="inner">
+    <button class="closebtn" id="closeDetail" aria-label="Đóng">×</button>
+    <div class="eyebrow" id="dTag">Bài viết</div>
+    <h3 id="dTitle"></h3>
+    <a class="u" id="dUrl" target="_blank" rel="noopener"></a>
+    <div class="scores">
+      <div><div class="v" id="dSeo"></div><div class="l">SEO</div></div>
+      <div><div class="v" id="dAeo"></div><div class="l">AEO</div></div>
+      <div><div class="v" id="dGeo"></div><div class="l">GEO</div></div>
+    </div>
+    <h4 style="font-size:13px;margin-bottom:8px">Vấn đề phát hiện</h4>
+    <ul class="issues" id="dIssues"></ul>
+    <h4 style="font-size:13px;margin-bottom:8px">Từ khóa chính</h4>
+    <div class="kw" id="dKw"></div>
+    <h4 style="font-size:13px;margin-bottom:4px">Nên liên kết tới</h4>
+    <div class="related" id="dRelated"></div>
+  </div>
+</dialog>
+
+<script>
+(function(){
+  "use strict";
+  var state = { data:null, filter:"all", query:"", sortKey:"score_total", sortDir:1 };
+
+  function fmtDate(iso){
+    if(!iso) return "–";
+    var d = new Date(iso);
+    var dd = String(d.getDate()).padStart(2,"0");
+    var mm = String(d.getMonth()+1).padStart(2,"0");
+    return dd+"/"+mm+"/"+d.getFullYear();
+  }
+  function scoreClass(v){ return v>=70 ? "good" : (v>=45 ? "warn" : "bad"); }
+
+  function ring(el, pct, size){
+    size = size || 42;
+    var r = size/2 - 4, c = 2*Math.PI*r, cx=size/2, cy=size/2;
+    var color = pct>=70 ? "var(--good)" : (pct>=45 ? "var(--warn)" : "var(--bad)");
+    el.setAttribute("viewBox", "0 0 "+size+" "+size);
+    el.innerHTML =
+      '<circle cx="'+cx+'" cy="'+cy+'" r="'+r+'" fill="none" stroke="var(--border)" stroke-width="5"/>' +
+      '<circle cx="'+cx+'" cy="'+cy+'" r="'+r+'" fill="none" stroke="'+color+'" stroke-width="5" ' +
+      'stroke-linecap="round" stroke-dasharray="'+c+'" stroke-dashoffset="'+(c*(1-pct/100))+'" ' +
+      'transform="rotate(-90 '+cx+' '+cy+')"/>';
+  }
+
+  function barChart(svg, labels, values, opts){
+    opts = opts || {};
+    var W=320,H=170, padB=34, padT=10, padL=6, padR=6;
+    var innerW = W-padL-padR, innerH = H-padT-padB;
+    var max = Math.max.apply(null, values) || 1;
+    var n = values.length, gap = 6;
+    var bw = (innerW - gap*(n-1))/n;
+    var colors = opts.colors;
+    var svgns = "http://www.w3.org/2000/svg";
+    var html = "";
+    for(var i=0;i<n;i++){
+      var h = innerH * (values[i]/max);
+      var x = padL + i*(bw+gap);
+      var y = padT + (innerH - h);
+      var fill = colors ? colors[i] : "var(--accent)";
+      html += '<rect x="'+x+'" y="'+y+'" width="'+bw+'" height="'+h+'" rx="3" fill="'+fill+'"></rect>';
+      html += '<text class="bar-value" x="'+(x+bw/2)+'" y="'+(y-4)+'" text-anchor="middle">'+values[i]+'</text>';
+      var lbl = labels[i];
+      html += '<text class="bar-label" x="'+(x+bw/2)+'" y="'+(H-14)+'" text-anchor="middle">'+lbl+'</text>';
+    }
+    html += '<line x1="'+padL+'" y1="'+(padT+innerH)+'" x2="'+(W-padR)+'" y2="'+(padT+innerH)+'" stroke="var(--border)"/>';
+    svg.setAttribute("viewBox","0 0 "+W+" "+H);
+    svg.innerHTML = html;
+  }
+
+  function renderSummary(s){
+    document.getElementById("scoreOverall").textContent = s.avg_score_total;
+    ring(document.getElementById("ringOverall"), s.avg_score_total);
+
+    var cards = [
+      {v: s.pct_has_heading+"%", l:"bài có heading H2/H3/H4 thật", cls: s.pct_has_heading<60?"bad":"good"},
+      {v: s.pct_zero_internal+"%", l:"bài không có link nội bộ nào", cls:"bad"},
+      {v: s.pct_zero_external+"%", l:"bài không có link ra nguồn ngoài", cls:"bad"},
+      {v: s.median_word_count, l:"số từ trung vị / bài", cls: s.median_word_count<300?"warn":"good"},
+      {v: s.total_images_no_alt+"/"+s.total_images, l:"ảnh thiếu alt text", cls:"warn"},
+      {v: s.pct_question_title+"%", l:"tiêu đề viết dạng câu hỏi", cls:"good"},
+    ];
+    document.getElementById("summaryCards").innerHTML = cards.map(function(c){
+      return '<div class="card '+c.cls+'"><div class="v">'+c.v+'</div><div class="l">'+c.l+'</div></div>';
+    }).join("");
+  }
+
+  function renderCharts(s){
+    var dlabels = s.publish_dates.map(function(d){ var p=d.split("-"); return p[2]+"/"+p[1]; });
+    barChart(document.getElementById("chartPublish"), dlabels, s.publish_counts);
+    barChart(document.getElementById("chartWordcount"), s.word_count_bins.labels, s.word_count_bins.counts);
+    barChart(document.getElementById("chartScore"), s.score_bins.labels.map(function(l){return l.split(" ")[0]}),
+      s.score_bins.counts, {colors:["var(--bad)","var(--warn)","var(--accent)","var(--good)"]});
+  }
+
+  function matchesFilter(a){
+    if(state.filter==="noheading") return !a.has_heading;
+    if(state.filter==="nolink") return a.internal_links===0;
+    if(state.filter==="short") return a.word_count<300;
+    if(state.filter==="good") return a.score_total>=70;
+    return true;
+  }
+  function matchesQuery(a){
+    if(!state.query) return true;
+    var q = state.query.toLowerCase();
+    return a.title.toLowerCase().indexOf(q)>-1 || a.url.toLowerCase().indexOf(q)>-1;
+  }
+
+  function renderTable(){
+    var list = state.data.articles.filter(matchesFilter).filter(matchesQuery);
+    list.sort(function(a,b){
+      var k = state.sortKey;
+      var av = a[k], bv = b[k];
+      if(k==="title"){ av=av||""; bv=bv||""; return state.sortDir*av.localeCompare(bv); }
+      if(k==="published"){ av = av? new Date(av).getTime():0; bv = bv? new Date(bv).getTime():0; return state.sortDir*(av-bv); }
+      return state.sortDir*((av||0)-(bv||0));
+    });
+    document.getElementById("tableCount").textContent = list.length+" / "+state.data.articles.length+" bài";
+    document.getElementById("tbody").innerHTML = list.map(function(a){
+      var sc = scoreClass(a.score_total);
+      return '<tr data-id="'+a.id+'">'+
+        '<td class="title"><span class="t">'+escapeHtml(a.title)+'</span><span class="u">'+shortUrl(a.url)+'</span></td>'+
+        '<td class="muted">'+fmtDate(a.published)+'</td>'+
+        '<td class="num-cell">'+a.word_count+'</td>'+
+        '<td class="num-cell">'+(a.has_heading? a.heading_count : '<span class="dot bad" style="display:inline-block;margin-right:5px"></span>0')+'</td>'+
+        '<td class="num-cell">'+a.internal_links+'</td>'+
+        '<td class="num-cell">'+a.external_links+'</td>'+
+        '<td><span class="pill '+sc+'"><span class="dot '+sc+'"></span>'+a.score_total+'</span></td>'+
+      '</tr>';
+    }).join("");
+  }
+
+  function shortUrl(u){ return u.replace("https://decom.vn/",""); }
+  function escapeHtml(s){ return (s||"").replace(/[&<>]/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;"}[c]; }); }
+
+  function renderPairs(pairs){
+    document.getElementById("pairsGrid").innerHTML = pairs.map(function(p){
+      return '<div class="pair-card">'+
+        '<div class="titles">'+
+          '<a href="'+p.a_url+'" target="_blank" rel="noopener">'+escapeHtml(p.a_title)+'</a>'+
+          '<span class="arrow">↕ nên liên kết với</span>'+
+          '<a href="'+p.b_url+'" target="_blank" rel="noopener">'+escapeHtml(p.b_title)+'</a>'+
+        '</div>'+
+        '<div class="sim-badge">tương đồng '+Math.round(p.similarity*100)+'%</div>'+
+      '</div>';
+    }).join("");
+  }
+
+  function renderReco(s){
+    var items = [
+      {p:"p1", badge:"1", h:"Chuẩn hoá heading ngữ nghĩa", d:"Hiện "+(100-s.pct_has_heading).toFixed(0)+"% bài không có thẻ H2/H3/H4 cho các đề mục — chỉ là chữ in hoa. Chuyển các đề mục này sang thẻ heading thật trong CMS để Google và AI answer engine đọc đúng cấu trúc."},
+      {p:"p1", badge:"2", h:"Xây liên kết nội bộ theo cụm chủ đề", d:s.pct_zero_internal+"% bài không link tới bài nào khác. Dùng danh sách gợi ý liên kết ở trên (dựa trên độ tương đồng nội dung) để bắt đầu nối các bài cùng chủ đề — nền tảng cho topic cluster."},
+      {p:"p2", badge:"3", h:"Bổ sung schema Article / FAQPage", d:"Toàn bộ bài hiện chỉ có schema LocalBusiness dùng chung toàn site. "+s.pct_question_title+"% tiêu đề đã viết dạng câu hỏi — nên thêm FAQPage schema cho nhóm này để tăng cơ hội được AI trích dẫn trực tiếp."},
+      {p:"p2", badge:"4", h:"Trích dẫn thêm nguồn ngoài uy tín", d:s.pct_zero_external+"% bài không có link ra nguồn ngoài nào. Thêm trích dẫn tới nguồn chính thức (chính sách nền tảng, số liệu ngành) để tăng độ tin cậy khi AI answer engine đánh giá nội dung."},
+      {p:"p3", badge:"5", h:"Viết sâu hơn cho các bài trụ cột", d:"Trung vị chỉ "+s.median_word_count+" từ/bài. Với các chủ đề quan trọng, nên mở rộng thành bài phân tích đầy đủ hơn thay vì tin ngắn, để trở thành nguồn tham khảo đáng trích dẫn."},
+      {p:"p3", badge:"6", h:"Bổ sung alt text cho ảnh", d:s.total_images_no_alt+"/"+s.total_images+" ảnh đang thiếu alt — việc dễ làm, cải thiện ngay khả năng tiếp cận và SEO ảnh."},
+    ];
+    document.getElementById("recoList").innerHTML = items.map(function(it){
+      return '<div class="reco-item '+it.p+'"><div class="badge">'+it.badge+'</div>'+
+        '<div><h4>'+it.h+'</h4><p>'+it.d+'</p></div></div>';
+    }).join("");
+  }
+
+  function openDetail(a){
+    document.getElementById("dTag").textContent = fmtDate(a.published)+" · "+a.word_count+" từ";
+    document.getElementById("dTitle").textContent = a.title;
+    var link = document.getElementById("dUrl");
+    link.textContent = a.url; link.href = a.url;
+    document.getElementById("dSeo").textContent = a.score_seo;
+    document.getElementById("dAeo").textContent = a.score_aeo;
+    document.getElementById("dGeo").textContent = a.score_geo;
+    document.getElementById("dIssues").innerHTML = a.issues.length
+      ? a.issues.map(function(i){return "<li>"+escapeHtml(i)+"</li>";}).join("")
+      : "<li>Không phát hiện vấn đề theo khung tiêu chí này.</li>";
+    document.getElementById("dKw").innerHTML = a.keywords.map(function(k){return "<span>"+escapeHtml(k)+"</span>";}).join("");
+    document.getElementById("dRelated").innerHTML = a.related.length
+      ? a.related.map(function(r){
+          return '<a href="'+r.url+'" target="_blank" rel="noopener"><span>'+escapeHtml(r.title)+'</span><span class="muted">'+Math.round(r.similarity*100)+'%</span></a>';
+        }).join("")
+      : '<span class="muted" style="font-size:13px">Không tìm thấy bài nào đủ tương đồng.</span>';
+    document.getElementById("detail").showModal();
+  }
+
+  function init(data){
+    state.data = data;
+    renderSummary(data.summary);
+    renderCharts(data.summary);
+    renderTable();
+    renderPairs(data.suggested_pairs);
+    renderReco(data.summary);
+
+    document.getElementById("search").addEventListener("input", function(e){
+      state.query = e.target.value; renderTable();
+    });
+    document.querySelectorAll(".toolbar button.chip").forEach(function(btn){
+      btn.addEventListener("click", function(){
+        document.querySelectorAll(".toolbar button.chip").forEach(function(b){ b.setAttribute("aria-pressed","false"); });
+        btn.setAttribute("aria-pressed","true");
+        state.filter = btn.getAttribute("data-filter");
+        renderTable();
+      });
+    });
+    document.querySelectorAll("th[data-sort]").forEach(function(th){
+      th.addEventListener("click", function(){
+        var k = th.getAttribute("data-sort");
+        if(state.sortKey===k) state.sortDir *= -1; else { state.sortKey=k; state.sortDir = (k==="title")?1:-1; }
+        renderTable();
+      });
+    });
+    document.getElementById("tbody").addEventListener("click", function(e){
+      var tr = e.target.closest("tr[data-id]");
+      if(!tr) return;
+      var id = parseInt(tr.getAttribute("data-id"),10);
+      var a = state.data.articles.filter(function(x){return x.id===id;})[0];
+      if(a) openDetail(a);
+    });
+    document.getElementById("closeDetail").addEventListener("click", function(){
+      document.getElementById("detail").close();
+    });
+  }
+
+  function boot(){
+    fetch("data.json").then(function(r){ return r.json(); }).then(init).catch(function(err){
+      document.getElementById("tbody").innerHTML =
+        '<tr><td colspan="7" class="muted">Không tải được data.json: '+escapeHtml(String(err))+'</td></tr>';
+    });
+  }
+
+  if(window.claude && window.claude.hot && window.claude.hot.ready){
+    window.claude.hot.ready(boot);
+  } else {
+    boot();
+  }
+})();
+</script>
