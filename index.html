@@ -94,6 +94,21 @@ td.title .u{color:var(--fg-muted);font-size:11px;font-family:var(--mono)}
 .num-cell{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:right}
 .muted{color:var(--fg-muted)}
 
+.graphbox{background:var(--bg-raised);border:1px solid var(--border);border-radius:14px;padding:16px;position:relative}
+.graph-toolbar{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-bottom:10px;font-size:12.5px;color:var(--fg-muted)}
+.graph-toolbar label{display:flex;align-items:center;gap:8px}
+.graph-toolbar input[type=range]{width:140px;accent-color:var(--accent)}
+.graph-legend{display:flex;flex-wrap:wrap;gap:14px;margin-left:auto}
+.graph-legend span{display:inline-flex;align-items:center;gap:6px}
+.graph-legend .dot{width:9px;height:9px}
+.graph-canvas-wrap{position:relative;border-radius:10px;overflow:hidden;background:var(--bg)}
+#graphCanvas{width:100%;display:block;cursor:grab;touch-action:none}
+#graphCanvas.dragging{cursor:grabbing}
+.graph-tip{position:absolute;pointer-events:none;background:var(--fg);color:var(--bg);font-size:12px;padding:6px 10px;
+  border-radius:8px;max-width:240px;line-height:1.35;opacity:0;transform:translate(-50%,-100%);transition:opacity .08s;z-index:5}
+.graph-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--fg-muted);font-size:13px}
+.graph-stat{font-family:var(--mono);color:var(--fg)}
+
 .pairs-grid{display:grid;gap:10px}
 .pair-card{background:var(--bg-raised);border:1px solid var(--border);border-radius:12px;padding:13px 16px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
 .pair-card .titles{flex:1;min-width:220px;display:flex;flex-direction:column;gap:4px;font-size:13px}
@@ -198,6 +213,26 @@ footer.note{margin-top:40px;font-size:12px;color:var(--fg-muted);border-top:1px 
         </thead>
         <tbody id="tbody"></tbody>
       </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Sơ đồ mối liên kết giữa các bài viết <span class="n" id="graphCount"></span></h2>
+    <p class="desc">Mỗi nút là một bài viết, mỗi đường nối là một cặp bài có nội dung tương đồng cao (theo TF-IDF) — tức là cặp bài "đáng ra" nên có liên kết nội bộ nhưng thực tế gần như chưa có. Bài càng nhiều kết nối (càng nhiều bài khác nói về chủ đề gần giống) thì nút càng lớn — đây là các bài phù hợp để làm "bài trụ cột" (pillar) của một cụm chủ đề. Kéo để di chuyển nút, cuộn để phóng to/thu nhỏ, bấm vào nút để xem chi tiết.</p>
+    <div class="graphbox">
+      <div class="graph-toolbar">
+        <label>Ngưỡng tương đồng tối thiểu <input type="range" id="graphThreshold" min="10" max="60" value="15" step="1"><span class="graph-stat" id="graphThresholdVal">15%</span></label>
+        <div class="graph-legend">
+          <span><span class="dot" style="background:var(--bad)"></span>Điểm &lt;45</span>
+          <span><span class="dot" style="background:var(--warn)"></span>Điểm 45–69</span>
+          <span><span class="dot" style="background:var(--good)"></span>Điểm ≥70</span>
+        </div>
+      </div>
+      <div class="graph-canvas-wrap">
+        <canvas id="graphCanvas" width="1100" height="520"></canvas>
+        <div class="graph-tip" id="graphTip"></div>
+        <div class="graph-empty" id="graphEmpty" style="display:none">Không có cặp bài nào đạt ngưỡng tương đồng này.</div>
+      </div>
     </div>
   </section>
 
@@ -382,6 +417,273 @@ footer.note{margin-top:40px;font-size:12px;color:var(--fg-muted);border-top:1px 
     }).join("");
   }
 
+  // ---- Sơ đồ mối liên kết (force-directed graph, canvas, không dùng thư viện ngoài) ----
+  var graph = { nodes:[], edges:[], byId:{}, built:false, dragging:null, dprCanvas:null, ctx:null,
+    view:{scale:1, ox:0, oy:0}, pan:null, threshold:0.15, raf:null };
+
+  function buildGraphData(data){
+    var byUrl = {};
+    data.articles.forEach(function(a){ byUrl[a.url] = a; });
+    var edgeMap = {};
+    data.articles.forEach(function(a){
+      (a.related||[]).forEach(function(r){
+        var other = byUrl[r.url];
+        if(!other) return;
+        var key = a.id < other.id ? a.id+"_"+other.id : other.id+"_"+a.id;
+        var sim = r.similarity;
+        if(!edgeMap[key] || edgeMap[key].similarity < sim){
+          edgeMap[key] = { a: Math.min(a.id, other.id), b: Math.max(a.id, other.id), similarity: sim };
+        }
+      });
+    });
+    var edges = Object.keys(edgeMap).map(function(k){ return edgeMap[k]; });
+    return edges;
+  }
+
+  function layoutGraph(nodeIds, edges, w, h){
+    var idx = {};
+    var nodes = nodeIds.map(function(id, i){
+      idx[id] = i;
+      var ang = (i / nodeIds.length) * Math.PI * 2;
+      return { id:id, x: w/2 + Math.cos(ang)*Math.min(w,h)*0.32, y: h/2 + Math.sin(ang)*Math.min(w,h)*0.32, vx:0, vy:0 };
+    });
+    var E = edges.map(function(e){ return { a: idx[e.a], b: idx[e.b], similarity: e.similarity }; });
+    var deg = new Array(nodes.length).fill(0);
+    E.forEach(function(e){ deg[e.a]++; deg[e.b]++; });
+
+    var iterations = 260;
+    var area = w*h;
+    var k = Math.sqrt(area / Math.max(1,nodes.length)) * 0.55;
+    for(var it=0; it<iterations; it++){
+      var temp = 1 - it/iterations;
+      // repulsion
+      for(var i=0;i<nodes.length;i++){
+        var fx=0, fy=0;
+        for(var j=0;j<nodes.length;j++){
+          if(i===j) continue;
+          var dx = nodes[i].x - nodes[j].x, dy = nodes[i].y - nodes[j].y;
+          var dist = Math.sqrt(dx*dx+dy*dy) || 0.01;
+          var force = (k*k) / dist;
+          fx += (dx/dist) * force;
+          fy += (dy/dist) * force;
+        }
+        nodes[i].vx = (nodes[i].vx||0)*0.2 + fx*0.02;
+        nodes[i].vy = (nodes[i].vy||0)*0.2 + fy*0.02;
+      }
+      // attraction along edges (stronger similarity = shorter ideal length)
+      E.forEach(function(e){
+        var A = nodes[e.a], B = nodes[e.b];
+        var dx = B.x - A.x, dy = B.y - A.y;
+        var dist = Math.sqrt(dx*dx+dy*dy) || 0.01;
+        var ideal = k * (1.6 - Math.min(1, e.similarity*2));
+        var force = (dist - ideal) / k * 0.6;
+        var fx = (dx/dist) * force, fy = (dy/dist) * force;
+        A.vx += fx; A.vy += fy;
+        B.vx -= fx; B.vy -= fy;
+      });
+      for(var n=0;n<nodes.length;n++){
+        var nd = nodes[n];
+        nd.x += nd.vx * temp;
+        nd.y += nd.vy * temp;
+        var cx = w/2, cy = h/2;
+        nd.x += (cx - nd.x) * 0.002;
+        nd.y += (cy - nd.y) * 0.002;
+        var pad = 24;
+        nd.x = Math.max(pad, Math.min(w-pad, nd.x));
+        nd.y = Math.max(pad, Math.min(h-pad, nd.y));
+      }
+    }
+    nodes.forEach(function(nd, i){ nd.degree = deg[i]; });
+    return { nodes:nodes, edges:E };
+  }
+
+  function ensureGraphBuilt(){
+    if(graph.built) return;
+    var allEdges = buildGraphData(state.data);
+    graph.allEdges = allEdges;
+    graph.byId = {};
+    state.data.articles.forEach(function(a){ graph.byId[a.id] = a; });
+    graph.built = true;
+  }
+
+  function graphNodeColor(id){
+    var a = graph.byId[id];
+    if(!a) return "var(--fg-muted)";
+    var cls = scoreClass(a.score_total);
+    return cls==="good" ? "#1f8a5f" : (cls==="warn" ? "#b8750a" : "#c23b2e");
+  }
+
+  function layoutForThreshold(){
+    var edges = graph.allEdges.filter(function(e){ return e.similarity >= graph.threshold; });
+    var idSet = {};
+    edges.forEach(function(e){ idSet[e.a]=1; idSet[e.b]=1; });
+    var nodeIds = Object.keys(idSet).map(Number);
+    document.getElementById("graphCount").textContent = nodeIds.length+" bài · "+edges.length+" liên kết";
+    document.getElementById("graphEmpty").style.display = nodeIds.length ? "none" : "flex";
+    if(!nodeIds.length){ graph.nodes=[]; graph.edges=[]; drawGraph(); return; }
+    var canvas = document.getElementById("graphCanvas");
+    var w = canvas.width, h = canvas.height;
+    var laid = layoutGraph(nodeIds, edges, w, h);
+    graph.nodes = laid.nodes;
+    graph.edges = laid.edges;
+    graph.view = { scale:1, ox:0, oy:0 };
+    drawGraph();
+  }
+
+  function drawGraph(){
+    var canvas = document.getElementById("graphCanvas");
+    if(!canvas) return;
+    var dpr = window.devicePixelRatio || 1;
+    var cssW = canvas.clientWidth || 1100, cssH = 520;
+    if(graph.dprCanvas !== dpr || canvas._cssW !== cssW){
+      canvas.width = cssW*dpr; canvas.height = cssH*dpr;
+      canvas._cssW = cssW; graph.dprCanvas = dpr;
+    }
+    var ctx = canvas.getContext("2d");
+    ctx.save();
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.clearRect(0,0,cssW,cssH);
+    ctx.translate(graph.view.ox, graph.view.oy);
+    ctx.scale(graph.view.scale, graph.view.scale);
+
+    var maxDeg = Math.max.apply(null, graph.nodes.map(function(n){return n.degree;}).concat([1]));
+
+    // edges
+    graph.edges.forEach(function(e){
+      var A = graph.nodes[e.a], B = graph.nodes[e.b];
+      if(!A || !B) return;
+      ctx.strokeStyle = "rgba(190,28,94,"+(0.12 + e.similarity*0.55)+")";
+      ctx.lineWidth = 0.6 + e.similarity*2.2;
+      ctx.beginPath();
+      ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y);
+      ctx.stroke();
+    });
+    // nodes
+    graph.nodes.forEach(function(nd){
+      var r = 4 + (nd.degree/maxDeg)*10;
+      var color = graphNodeColorResolved(nd.id);
+      ctx.beginPath();
+      ctx.arc(nd.x, nd.y, r, 0, Math.PI*2);
+      ctx.fillStyle = color;
+      ctx.globalAlpha = (graph.hoverId!=null && graph.hoverId!==nd.id) ? 0.35 : 1;
+      ctx.fill();
+      if(graph.hoverId===nd.id || graph.dragging===nd.id){
+        ctx.lineWidth = 2; ctx.strokeStyle = "var(--fg)"; ctx.globalAlpha = 1; ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    });
+    ctx.restore();
+  }
+
+  function graphNodeColorResolved(id){
+    var a = graph.byId[id];
+    if(!a) return "#9b97a8";
+    var cls = scoreClass(a.score_total);
+    var dark = document.documentElement.getAttribute("data-theme")==="dark" ||
+      (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches && document.documentElement.getAttribute("data-theme")!=="light");
+    if(cls==="good") return dark ? "#54d69c" : "#1f8a5f";
+    if(cls==="warn") return dark ? "#f0b64e" : "#b8750a";
+    return dark ? "#ff7a68" : "#c23b2e";
+  }
+
+  function graphPointFromEvent(evt, canvas){
+    var rect = canvas.getBoundingClientRect();
+    var cx = (evt.clientX - rect.left);
+    var cy = (evt.clientY - rect.top);
+    return { x: (cx - graph.view.ox)/graph.view.scale, y: (cy - graph.view.oy)/graph.view.scale, clientX:evt.clientX, clientY:evt.clientY, rect:rect };
+  }
+
+  function graphHitTest(p){
+    var best=null, bestD=18;
+    graph.nodes.forEach(function(nd){
+      var d = Math.hypot(nd.x-p.x, nd.y-p.y);
+      var r = 4 + (nd.degree/Math.max(1,Math.max.apply(null, graph.nodes.map(function(n){return n.degree;}).concat([1]))))*10;
+      if(d < Math.max(r+6, bestD) && d < bestD+r){ best = nd; bestD = d; }
+    });
+    return best;
+  }
+
+  function initGraphInteraction(){
+    var canvas = document.getElementById("graphCanvas");
+    var tip = document.getElementById("graphTip");
+    var wrap = canvas.parentElement;
+
+    canvas.addEventListener("mousedown", function(evt){
+      var p = graphPointFromEvent(evt, canvas);
+      var hit = graphHitTest(p);
+      if(hit){ graph.dragging = hit.id; canvas.classList.add("dragging"); }
+      else { graph.panning = { startX: evt.clientX, startY: evt.clientY, ox: graph.view.ox, oy: graph.view.oy }; }
+      evt.preventDefault();
+    });
+    window.addEventListener("mousemove", function(evt){
+      if(graph.dragging!=null){
+        var p = graphPointFromEvent(evt, canvas);
+        var nd = graph.nodes.filter(function(n){return n.id===graph.dragging;})[0];
+        if(nd){ nd.x = p.x; nd.y = p.y; nd.vx=0; nd.vy=0; drawGraph(); }
+        return;
+      }
+      if(graph.panning){
+        graph.view.ox = graph.panning.ox + (evt.clientX - graph.panning.startX);
+        graph.view.oy = graph.panning.oy + (evt.clientY - graph.panning.startY);
+        drawGraph();
+        return;
+      }
+      var p2 = graphPointFromEvent(evt, canvas);
+      var rectInside = p2.clientX>=p2.rect.left && p2.clientX<=p2.rect.right && p2.clientY>=p2.rect.top && p2.clientY<=p2.rect.bottom;
+      var hit = rectInside ? graphHitTest(p2) : null;
+      var newHover = hit ? hit.id : null;
+      if(newHover !== graph.hoverId){
+        graph.hoverId = newHover;
+        drawGraph();
+      }
+      if(hit){
+        var a = graph.byId[hit.id];
+        tip.innerHTML = escapeHtml(a.title) + "<br><span style='opacity:.7'>Điểm "+a.score_total+" · "+hit.degree+" liên kết</span>";
+        tip.style.opacity = 1;
+        tip.style.left = (p2.clientX - p2.rect.left) + "px";
+        tip.style.top = (p2.clientY - p2.rect.top - 10) + "px";
+        canvas.style.cursor = "pointer";
+      } else {
+        tip.style.opacity = 0;
+        canvas.style.cursor = graph.panning ? "grabbing" : "grab";
+      }
+    });
+    window.addEventListener("mouseup", function(){
+      if(graph.dragging!=null){ graph.dragging=null; canvas.classList.remove("dragging"); }
+      graph.panning = null;
+    });
+    canvas.addEventListener("click", function(evt){
+      if(graph._didDrag){ graph._didDrag=false; return; }
+      var p = graphPointFromEvent(evt, canvas);
+      var hit = graphHitTest(p);
+      if(hit){ var a = graph.byId[hit.id]; if(a) openDetail(a); }
+    });
+    canvas.addEventListener("wheel", function(evt){
+      evt.preventDefault();
+      var delta = evt.deltaY > 0 ? 0.92 : 1.08;
+      var rect = canvas.getBoundingClientRect();
+      var mx = evt.clientX - rect.left, my = evt.clientY - rect.top;
+      var newScale = Math.max(0.4, Math.min(3, graph.view.scale*delta));
+      graph.view.ox = mx - (mx - graph.view.ox) * (newScale/graph.view.scale);
+      graph.view.oy = my - (my - graph.view.oy) * (newScale/graph.view.scale);
+      graph.view.scale = newScale;
+      drawGraph();
+    }, {passive:false});
+
+    document.getElementById("graphThreshold").addEventListener("input", function(e){
+      graph.threshold = (+e.target.value)/100;
+      document.getElementById("graphThresholdVal").textContent = e.target.value+"%";
+      layoutForThreshold();
+    });
+    window.addEventListener("resize", function(){ drawGraph(); });
+  }
+
+  function renderGraph(){
+    ensureGraphBuilt();
+    layoutForThreshold();
+    initGraphInteraction();
+  }
+
   function openDetail(a){
     document.getElementById("dTag").textContent = fmtDate(a.published)+" · "+a.word_count+" từ";
     document.getElementById("dTitle").textContent = a.title;
@@ -407,6 +709,7 @@ footer.note{margin-top:40px;font-size:12px;color:var(--fg-muted);border-top:1px 
     renderSummary(data.summary);
     renderCharts(data.summary);
     renderTable();
+    renderGraph();
     renderPairs(data.suggested_pairs);
     renderReco(data.summary);
 
