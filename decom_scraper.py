@@ -14,6 +14,7 @@ Kết quả nằm trong thư mục output/:
 import csv
 import json
 import re
+import sys
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -53,7 +54,8 @@ ARTICLE_URL_RE = re.compile(r"^https://decom\.vn/[a-z0-9]+(?:-[a-z0-9]+){3,}/?$"
 
 # Kiểm tra chứng chỉ SSL. Để False CHỈ KHI website báo "Không bảo mật" / lỗi chứng chỉ
 # và bạn chỉ đọc nội dung công khai (không đăng nhập, không gửi mật khẩu).
-VERIFY_SSL = True
+# decom.vn hiện có chứng chỉ SSL đã hết hạn (xác nhận lại 2026-12-08), nên để False.
+VERIFY_SSL = False
 
 # CSS selector của khung nội dung bài viết, ví dụ "div.post-content".
 # Để rỗng thì script tự đoán (thẻ <article>, <main>, hoặc <body>).
@@ -411,10 +413,15 @@ def main():
     session = make_session()
     rp = load_robots(session)
     if rp is None:
-        ans = input("Chưa xác nhận được robots.txt. Vẫn tiếp tục? (y/n): ")
-        if ans.strip().lower() != "y":
-            print("Đã dừng.")
-            return
+        if sys.stdin.isatty():
+            ans = input("Chưa xác nhận được robots.txt. Vẫn tiếp tục? (y/n): ")
+            if ans.strip().lower() != "y":
+                print("Đã dừng.")
+                return
+        else:
+            # Chạy không tương tác (vd. GitHub Actions): không có bàn phím để xác nhận,
+            # nên tự động tiếp tục thay vì treo/lỗi EOFError. Đã xin phép công ty từ trước.
+            print("[!] Không có terminal tương tác (CI) — tự động tiếp tục mà không chờ xác nhận.")
     print("Bạn đã xin phép công ty / chắc chắn được phép thu thập dữ liệu này.\n")
 
     links = collect_links(session, rp)  # dict {url: sitemap_lastmod}
