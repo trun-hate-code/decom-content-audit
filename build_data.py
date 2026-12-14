@@ -101,6 +101,81 @@ for i in range(N):
     related_all.append(rel)
 
 
+# --- Phân cụm chủ đề (KMeans trên TF-IDF riêng, có unigram+bigram) ---
+# Chạy lại mỗi ngày cùng với build_data.py để dữ liệu cụm luôn khớp với nội dung mới nhất,
+# thay vì một file data.json "đông cứng" ở một thời điểm.
+from sklearn.cluster import KMeans  # noqa: E402
+
+N_CLUSTERS = min(10, max(2, N // 8))  # tự co lại nếu số bài giảm nhiều, tránh cụm rỗng
+
+vec_cluster = TfidfVectorizer(
+    max_features=max_feat, stop_words=list(VN_STOP), token_pattern=r"(?u)\b\w\w+\b", ngram_range=(1, 2), min_df=2
+)
+Xc = vec_cluster.fit_transform(texts)
+terms_cluster = np.array(vec_cluster.get_feature_names_out())
+
+km = KMeans(n_clusters=N_CLUSTERS, random_state=42, n_init=10)
+cluster_labels_raw = km.fit_predict(Xc)
+
+# Các chủ đề đã biết của decom.vn (đặt tên + từ khóa đặc trưng thủ công từ lần rà soát đầu).
+# Mỗi lần chạy, cụm KMeans mới được khớp vào đúng tên chủ đề theo từ khóa trọng tâm của nó
+# (không gán cứng theo chỉ số cụm, vì KMeans không đảm bảo thứ tự cụm giống nhau giữa các lần chạy).
+CANONICAL_TOPICS = [
+    ("Chính sách & affiliate TikTok Shop", ["chính sách", "affiliate", "tiktok shop", "hoa hồng", "đơn hàng"], "#2e86de"),
+    ("Studio quay video & quyền lợi Decom", ["studio", "quay video", "quyền lợi", "decom mcn", "decom"], "#8854d0"),
+    ("Cộng đồng KOC & hệ sinh thái Decom", ["cộng đồng", "hệ sinh thái", "koc", "kol", "creator"], "#20bf6b"),
+    ("Hợp tác nhãn hàng & hoa hồng", ["hợp tác", "nhãn hàng", "brand", "hoa hồng", "ký kết"], "#f7b731"),
+    ("Box Store & trải nghiệm sản phẩm", ["box store", "trải nghiệm", "sản phẩm", "dùng thử", "box"], "#eb3b5a"),
+    ("Kháng nghị & vi phạm nội dung TikTok Shop", ["kháng nghị", "vi phạm", "gỡ video", "report", "vi phạm nội dung"], "#0fb9b1"),
+    ("Tính năng Ẩn Giá trong LIVE", ["ẩn giá", "live", "giá sản phẩm", "ẩn giá trong"], "#fa8231"),
+    ("Pháp luật & quy định thương mại điện tử", ["pháp luật", "quy định", "thương mại điện tử", "nghị định", "luật"], "#4b6584"),
+    ("Xây dựng niềm tin khi review", ["niềm tin", "review", "đánh giá", "trung thực"], "#a55eea"),
+    ("Hướng dẫn KOC mới & kỹ năng làm video", ["hướng dẫn", "koc mới", "kỹ năng", "quay dựng", "mới bắt đầu"], "#26de81"),
+]
+FALLBACK_COLORS = ["#778beb", "#f8a5c2", "#63cdda", "#cf6a87", "#596275", "#574b90"]
+
+
+def cluster_top_terms(cluster_idx, n=25):
+    centroid = km.cluster_centers_[cluster_idx]
+    top_idx = centroid.argsort()[::-1][:n]
+    return [terms_cluster[i] for i in top_idx]
+
+
+# Tập hợp mọi TỪ ĐƠN (không chỉ cụm từ nguyên) xuất hiện trong top-term của mỗi cụm, vì TF-IDF
+# bigram đôi khi không lọt top-N dù cả 2 từ đơn đều có mặt (ví dụ "vi" và "phạm" tách rời nhau).
+cluster_word_set = {
+    c: set(w for term in cluster_top_terms(c) for w in term.split()) for c in range(N_CLUSTERS)
+}
+
+# Ghép từng cụm KMeans với chủ đề đã biết có nhiều từ khóa trùng nhất (greedy, điểm cao ghép trước).
+# Một "marker" (có thể nhiều từ, vd "vi phạm") tính là khớp nếu toàn bộ các từ của nó đều có mặt
+# trong tập từ của cụm, không cần đứng liền kề trong danh sách top-term.
+scores = []
+for c in range(N_CLUSTERS):
+    for ti, (label, markers, color) in enumerate(CANONICAL_TOPICS):
+        score = sum(1 for m in markers if all(w in cluster_word_set[c] for w in m.split()))
+        if score > 0:
+            scores.append((score, c, ti))
+scores.sort(key=lambda x: -x[0])
+
+cluster_label_map, cluster_color_map = {}, {}
+used_topics = set()
+for score, c, ti in scores:
+    if c in cluster_label_map or ti in used_topics:
+        continue
+    cluster_label_map[c] = CANONICAL_TOPICS[ti][0]
+    cluster_color_map[c] = CANONICAL_TOPICS[ti][2]
+    used_topics.add(ti)
+
+fallback_i = 0
+for c in range(N_CLUSTERS):
+    if c not in cluster_label_map:
+        top3 = cluster_top_terms(c, n=3)
+        cluster_label_map[c] = " · ".join(t.title() for t in top3)
+        cluster_color_map[c] = FALLBACK_COLORS[fallback_i % len(FALLBACK_COLORS)]
+        fallback_i += 1
+
+
 # --- Điểm SEO / AEO / GEO ---
 def score_row(r):
     has_h = bool(r["has_heading"])
@@ -200,8 +275,84 @@ for i, r in df.iterrows():
             "issues": r["issues"],
             "keywords": top_keywords(i),
             "related": rel,
+            "cluster_id": int(cluster_labels_raw[i]),
+            "cluster_label": cluster_label_map[int(cluster_labels_raw[i])],
         }
     )
+
+cluster_counts = pd.Series(cluster_labels_raw).value_counts().to_dict()
+clusters = [
+    {
+        "id": c,
+        "label": cluster_label_map[c],
+        "color": cluster_color_map[c],
+        "count": int(cluster_counts.get(c, 0)),
+    }
+    for c in range(N_CLUSTERS)
+]
+clusters.sort(key=lambda x: -x["count"])
+
+# --- Tổng quan liên kết GIỮA CÁC CỤM (không chỉ giữa từng cặp bài) ---
+# Với mỗi cặp cụm (A, B) có ít nhất 1 cặp bài tương đồng >= SIM_THRESHOLD, gom lại:
+# số cặp bài, độ tương đồng trung bình/cao nhất, và các từ khóa chung nổi bật nhất của
+# các cặp bài đang kết nối 2 cụm đó (dùng để giải thích "vì sao nên liên kết").
+pair_bucket = {}  # (cid_a, cid_b) sorted -> list of (sim, i, j)
+for i in range(N):
+    ci = int(cluster_labels_raw[i])
+    for rr in related_all[i]:
+        j = rr["idx"]
+        cj = int(cluster_labels_raw[j])
+        key = tuple(sorted((ci, cj)))
+        pair_bucket.setdefault(key, []).append((rr["similarity"], i, j))
+
+def top_keywords_phrase(row_idx, n=8):
+    # Giống top_keywords nhưng dùng vector có cả cụm 2 từ (Xc), để từ khóa chung giữa 2 cụm
+    # đọc được thành cụm nghĩa ("sản phẩm") thay vì tách rời từng âm tiết ("sản", "phẩm").
+    row = Xc[row_idx].toarray().ravel()
+    idx = row.argsort()[::-1][:n]
+    idx = [i for i in idx if row[i] > 0]
+    return [terms_cluster[i] for i in idx]
+
+
+cluster_links = []
+for (ca, cb), items in pair_bucket.items():
+    items.sort(key=lambda x: -x[0])
+    sims = [it[0] for it in items]
+    # từ khóa chung: gộp keyword của các bài tham gia liên kết, lấy phổ biến nhất
+    kw_count = {}
+    seen_pairs = set()
+    for sim_v, i, j in items:
+        pk = tuple(sorted((i, j)))
+        if pk in seen_pairs:
+            continue
+        seen_pairs.add(pk)
+        for kw in set(top_keywords_phrase(i, 10)) & set(top_keywords_phrase(j, 10)):
+            if len(kw) < 4:  # bỏ âm tiết đơn lẻ còn sót (vd "vi", "số")
+                continue
+            kw_count[kw] = kw_count.get(kw, 0) + 1
+    shared_keywords = [k for k, _ in sorted(kw_count.items(), key=lambda x: -x[1])[:5]]
+    best_i, best_j = items[0][1], items[0][2]
+    cluster_links.append(
+        {
+            "cluster_a": ca,
+            "cluster_b": cb,
+            "is_internal": ca == cb,
+            "pair_count": len(seen_pairs),
+            "avg_similarity": round(float(np.mean(sims)), 3),
+            "max_similarity": round(float(sims[0]), 3),
+            "shared_keywords": shared_keywords,
+            "example_pair": {
+                "a_url": df.loc[best_i, "url"],
+                "a_title": df.loc[best_i, "title_tag"],
+                "b_url": df.loc[best_j, "url"],
+                "b_title": df.loc[best_j, "title_tag"],
+                "similarity": round(float(items[0][0]), 3),
+            },
+        }
+    )
+# Ưu tiên hiển thị liên kết GIỮA các cụm khác nhau trước (insight mới hơn), xếp theo số cặp bài
+# rồi đến độ tương đồng trung bình.
+cluster_links.sort(key=lambda x: (x["is_internal"], -x["pair_count"], -x["avg_similarity"]))
 
 pub_counts = df["parsed_date"].dt.date.value_counts().sort_index()
 wc_labels = ["<=250", "251-400", "401-600", "601-1000", "1001-2000", ">2000"]
@@ -271,6 +422,12 @@ for i in range(N):
 pairs.sort(key=lambda x: -x["similarity"])
 top_pairs = pairs[:30]
 
-out = {"summary": summary, "articles": articles, "suggested_pairs": top_pairs}
+out = {
+    "summary": summary,
+    "articles": articles,
+    "suggested_pairs": top_pairs,
+    "clusters": clusters,
+    "cluster_links": cluster_links,
+}
 Path(OUT).write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
 print(f"Đã ghi {OUT} ({len(articles)} bài, {Path(OUT).stat().st_size/1024:.1f} KB)")
