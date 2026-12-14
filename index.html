@@ -113,6 +113,27 @@ td.title .u{color:var(--fg-muted);font-size:11px;font-family:var(--mono)}
 .graph-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--fg-muted);font-size:13px}
 .graph-stat{font-family:var(--mono);color:var(--fg)}
 
+h3.subhead{font-size:14.5px;font-weight:600;margin:20px 0 4px;display:flex;align-items:center;gap:8px}
+h3.subhead .n{font-family:var(--mono);font-size:11.5px;color:var(--fg-muted);font-weight:400}
+h3.subhead + .desc{margin-top:0;margin-bottom:12px}
+
+.clink-grid{display:grid;gap:10px;margin-bottom:26px}
+.clink-card{background:var(--bg-raised);border:1px solid var(--border);border-radius:12px;padding:13px 16px}
+.clink-card.internal{opacity:.82;border-style:dashed}
+.clink-top{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.clink-names{flex:1;min-width:220px;display:flex;flex-wrap:wrap;align-items:center;gap:7px;font-size:13.5px;font-weight:600}
+.clink-names .cdot{width:9px;height:9px;border-radius:50%;flex:none}
+.clink-arrow{color:var(--fg-muted);font-weight:400;font-size:12px}
+.clink-stats{display:flex;gap:8px;flex:none}
+.clink-badge{font-family:var(--mono);font-size:11.5px;padding:4px 9px;border-radius:99px;background:var(--bg);border:1px solid var(--border);color:var(--fg-muted);white-space:nowrap}
+.clink-badge.strong{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
+.clink-why{margin-top:9px;font-size:12.5px;color:var(--fg-muted)}
+.clink-kw{display:inline-flex;flex-wrap:wrap;gap:5px;margin-left:4px}
+.clink-kw span{background:var(--bg);border:1px solid var(--border);border-radius:99px;padding:2px 8px;font-size:11px;color:var(--fg)}
+.clink-example{margin-top:7px;font-size:12px;color:var(--fg-muted)}
+.clink-example a{color:var(--fg);text-decoration:none}
+.clink-example a:hover{color:var(--accent)}
+
 .pairs-grid{display:grid;gap:10px}
 .pair-card{background:var(--bg-raised);border:1px solid var(--border);border-radius:12px;padding:13px 16px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
 .pair-card .titles{flex:1;min-width:220px;display:flex;flex-direction:column;gap:4px;font-size:13px}
@@ -237,7 +258,14 @@ footer.note{margin-top:40px;font-size:12px;color:var(--fg-muted);border-top:1px 
   </section>
 
   <section>
-    <h2>Gợi ý liên kết nội bộ <span class="n">30 cặp tương đồng cao nhất</span></h2>
+    <h2>Gợi ý liên kết nội bộ</h2>
+    <p class="desc">Đi từ tổng quát đến chi tiết: trước tiên xem <b>cụm chủ đề nào nên liên kết với cụm nào</b> và vì sao, sau đó mới tới gợi ý <b>từng cặp bài cụ thể</b>.</p>
+
+    <h3 class="subhead">1. Tổng quan theo cụm chủ đề <span class="n" id="clusterLinkCount"></span></h3>
+    <p class="desc">Mỗi dòng là một cặp cụm có nhiều bài nội dung gần nhau — số cặp bài tương đồng càng cao và độ tương đồng trung bình càng lớn thì càng nên ưu tiên xây liên kết nội bộ giữa 2 cụm đó trước. Từ khóa chung giải thích <i>vì sao</i> hai cụm này liên quan.</p>
+    <div class="clink-grid" id="clusterLinkGrid"></div>
+
+    <h3 class="subhead">2. Chi tiết từng cặp bài <span class="n">30 cặp tương đồng cao nhất</span></h3>
     <p class="desc">Tính bằng độ tương đồng từ khóa (TF-IDF) giữa nội dung các bài — đây là các cặp chủ đề gần nhau nhất nhưng hiện website gần như không có liên kết nội bộ nào. Thêm liên kết giữa các cặp này là cách nhanh để dựng cụm chủ đề (topic cluster), có lợi cho cả SEO lẫn GEO.</p>
     <div class="pairs-grid" id="pairsGrid"></div>
   </section>
@@ -401,6 +429,43 @@ footer.note{margin-top:40px;font-size:12px;color:var(--fg-muted);border-top:1px 
       '</div>';
     }).join("");
   }
+
+  function renderClusterLinks(data){
+    var links = data.cluster_links || [];
+    var byId = {};
+    (data.clusters||[]).forEach(function(c){ byId[c.id] = c; });
+    document.getElementById("clusterLinkCount").textContent = links.length+" cặp cụm";
+
+    function clusterChip(id){
+      var c = byId[id];
+      if(!c) return "";
+      return '<span class="cdot" style="background:'+c.color+'"></span>'+escapeHtml(c.label);
+    }
+
+    document.getElementById("clusterLinkGrid").innerHTML = links.map(function(l){
+      var strong = l.pair_count >= 10;
+      var kw = (l.shared_keywords||[]).slice(0,5).map(function(k){return "<span>"+escapeHtml(k)+"</span>";}).join("");
+      var whySentence = l.is_internal
+        ? "Các bài trong cùng cụm này vốn đã gần nghĩa với nhau — có thể dùng làm nhóm bài trụ cột (pillar) nối vòng quanh nhau."
+        : "Hai cụm này có nhiều bài nói về nội dung gần nhau";
+      return '<div class="clink-card'+(l.is_internal?' internal':'')+'">'+
+        '<div class="clink-top">'+
+          '<div class="clink-names">'+
+            clusterChip(l.cluster_a)+
+            (l.is_internal ? '' : '<span class="clink-arrow">↔</span>'+clusterChip(l.cluster_b))+
+          '</div>'+
+          '<div class="clink-stats">'+
+            '<span class="clink-badge'+(strong?' strong':'')+'">'+l.pair_count+' cặp bài</span>'+
+            '<span class="clink-badge">tương đồng TB '+Math.round(l.avg_similarity*100)+'%</span>'+
+          '</div>'+
+        '</div>'+
+        '<div class="clink-why">'+whySentence+(kw?' — từ khóa chung:'+'<span class="clink-kw">'+kw+'</span>':'')+'</div>'+
+        (l.example_pair ? '<div class="clink-example">Ví dụ: <a href="'+l.example_pair.a_url+'" target="_blank" rel="noopener">'+escapeHtml(shortTitle(l.example_pair.a_title))+'</a> ↔ <a href="'+l.example_pair.b_url+'" target="_blank" rel="noopener">'+escapeHtml(shortTitle(l.example_pair.b_title))+'</a> (tương đồng '+Math.round(l.example_pair.similarity*100)+'%)</div>' : '')+
+      '</div>';
+    }).join("");
+  }
+
+  function shortTitle(t){ t = t||""; return t.length>70 ? t.slice(0,68)+"…" : t; }
 
   function renderReco(s){
     var items = [
@@ -750,6 +815,7 @@ footer.note{margin-top:40px;font-size:12px;color:var(--fg-muted);border-top:1px 
     renderCharts(data.summary);
     renderTable();
     renderGraph();
+    renderClusterLinks(data);
     renderPairs(data.suggested_pairs);
     renderReco(data.summary);
 
