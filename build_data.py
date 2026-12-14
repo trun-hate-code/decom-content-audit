@@ -122,15 +122,16 @@ cluster_labels_raw = km.fit_predict(Xc)
 # (không gán cứng theo chỉ số cụm, vì KMeans không đảm bảo thứ tự cụm giống nhau giữa các lần chạy).
 CANONICAL_TOPICS = [
     ("Chính sách & affiliate TikTok Shop", ["chính sách", "affiliate", "tiktok shop", "hoa hồng", "đơn hàng"], "#2e86de"),
-    ("Studio quay video & quyền lợi Decom", ["studio", "quay video", "quyền lợi", "decom mcn", "decom"], "#8854d0"),
-    ("Cộng đồng KOC & hệ sinh thái Decom", ["cộng đồng", "hệ sinh thái", "koc", "kol", "creator"], "#20bf6b"),
-    ("Hợp tác nhãn hàng & hoa hồng", ["hợp tác", "nhãn hàng", "brand", "hoa hồng", "ký kết"], "#f7b731"),
-    ("Box Store & trải nghiệm sản phẩm", ["box store", "trải nghiệm", "sản phẩm", "dùng thử", "box"], "#eb3b5a"),
+    ("Studio quay video & livestream", ["studio", "quay video", "livestream", "oneshot", "quay tại", "buổi quay"], "#8854d0"),
+    ("Lợi ích & quy trình gia nhập Decom MCN", ["quyền lợi", "gia nhập", "tham gia", "lộ trình", "mcn là gì"], "#4834d4"),
+    ("Cộng đồng KOC & hệ sinh thái Decom", ["cộng đồng", "hệ sinh thái", "kết nối creator", "vén màn"], "#20bf6b"),
+    ("Hợp tác nhãn hàng & hoa hồng", ["hợp tác", "nhãn hàng", "brand", "ký kết hợp tác"], "#f7b731"),
+    ("Box Store & trải nghiệm sản phẩm", ["box store", "trải nghiệm", "dùng thử", "quan sát sản phẩm"], "#eb3b5a"),
     ("Kháng nghị & vi phạm nội dung TikTok Shop", ["kháng nghị", "vi phạm", "gỡ video", "report", "vi phạm nội dung"], "#0fb9b1"),
-    ("Tính năng Ẩn Giá trong LIVE", ["ẩn giá", "live", "giá sản phẩm", "ẩn giá trong"], "#fa8231"),
-    ("Pháp luật & quy định thương mại điện tử", ["pháp luật", "quy định", "thương mại điện tử", "nghị định", "luật"], "#4b6584"),
-    ("Xây dựng niềm tin khi review", ["niềm tin", "review", "đánh giá", "trung thực"], "#a55eea"),
-    ("Hướng dẫn KOC mới & kỹ năng làm video", ["hướng dẫn", "koc mới", "kỹ năng", "quay dựng", "mới bắt đầu"], "#26de81"),
+    ("Tính năng Ẩn Giá trong LIVE", ["ẩn giá", "giá live", "ẩn giá trong", "chủ phòng"], "#fa8231"),
+    ("Pháp luật & quy định thương mại điện tử", ["pháp luật", "quy định", "thương mại điện tử", "nghị định", "quảng cáo"], "#4b6584"),
+    ("Xây dựng niềm tin khi review", ["niềm tin", "review", "chân thực", "chọn sản phẩm"], "#a55eea"),
+    ("Hướng dẫn KOC mới & kỹ năng làm video", ["koc mới", "kỹ năng", "rèn kỹ năng", "mới bắt đầu", "chọn ngách"], "#26de81"),
 ]
 FALLBACK_COLORS = ["#778beb", "#f8a5c2", "#63cdda", "#cf6a87", "#596275", "#574b90"]
 
