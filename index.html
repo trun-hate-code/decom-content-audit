@@ -993,11 +993,27 @@ footer.note{margin-top:40px;font-size:12px;color:var(--fg-muted);border-top:1px 
       drawCluster3D();
     }, {passive:false});
 
-    document.getElementById("btnDownload3d").addEventListener("click", function(){
+    document.getElementById("btnDownload3d").addEventListener("click", async function(){
+      var filename = "decom-phan-cum-3d.png";
+      // Inside the Claude artifact viewer, a plain <a download> click does nothing —
+      // files must go through the `downloads` capability instead.
+      if(window.claude && typeof window.claude.use === "function"){
+        try{
+          var downloads = await window.claude.use("downloads");
+          if(downloads){
+            canvas.toBlob(async function(blob){
+              try{ await downloads.save({filename:filename, data:blob}); }
+              catch(e){ /* viewer declined or unavailable: nothing more to do */ }
+            }, "image/png");
+            return;
+          }
+        }catch(e){ /* fall through to classic method below */ }
+      }
+      // Plain-browser deployment (e.g. GitHub Pages): classic download link works fine.
       var url = canvas.toDataURL("image/png");
       var link = document.createElement("a");
       link.href = url;
-      link.download = "decom-phan-cum-3d.png";
+      link.download = filename;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
