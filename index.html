@@ -174,6 +174,12 @@ dialog#detail::backdrop{background:rgba(0,0,0,.5)}
 #detail .closebtn{position:absolute;top:14px;right:16px;background:none;border:none;color:var(--fg-muted);font-size:20px;cursor:pointer}
 #detail{position:relative}
 
+.btn-pill{background:var(--bg-raised);border:1px solid var(--border);color:var(--fg);border-radius:99px;
+  padding:7px 13px;font-size:12.5px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;font-family:var(--body)}
+.btn-pill:hover{border-color:var(--accent);color:var(--accent)}
+#cluster3dCanvas{width:100%;display:block;cursor:grab;touch-action:none}
+#cluster3dCanvas.dragging{cursor:grabbing}
+
 footer.note{margin-top:40px;font-size:12px;color:var(--fg-muted);border-top:1px solid var(--border);padding-top:16px}
 @media (max-width:640px){
   .scorebar{min-width:0;width:100%}
@@ -253,6 +259,22 @@ footer.note{margin-top:40px;font-size:12px;color:var(--fg-muted);border-top:1px 
         <canvas id="graphCanvas" width="1100" height="520"></canvas>
         <div class="graph-tip" id="graphTip"></div>
         <div class="graph-empty" id="graphEmpty" style="display:none">Không có cặp bài nào đạt ngưỡng tương đồng này.</div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Biểu đồ phân cụm 3D <span class="n" id="cluster3dCount"></span></h2>
+    <p class="desc">Nội dung mỗi bài viết (véc-tơ TF-IDF) được chiếu xuống không gian 3 chiều bằng phân tích phân biệt tuyến tính (LDA) có giám sát theo cụm chủ đề đã xác định ở trên, để trực quan hoá mức độ tách biệt giữa các cụm — mỗi điểm là một bài, các bài cùng cụm thường gần nhau hơn so với bài khác cụm. Kéo để xoay, cuộn để phóng to/thu nhỏ, bấm vào điểm để xem chi tiết bài viết.</p>
+    <div class="graphbox">
+      <div class="graph-toolbar">
+        <span class="graph-stat" id="cluster3dVariance"></span>
+        <button class="btn-pill" id="btnDownload3d" type="button">⬇ Tải ảnh xuống (PNG)</button>
+      </div>
+      <div class="graph-legend" id="legend3d"></div>
+      <div class="graph-canvas-wrap">
+        <canvas id="cluster3dCanvas" width="1100" height="560"></canvas>
+        <div class="graph-tip" id="tip3d"></div>
       </div>
     </div>
   </section>
@@ -789,6 +811,208 @@ footer.note{margin-top:40px;font-size:12px;color:var(--fg-muted);border-top:1px 
     initGraphInteraction();
   }
 
+  // ---- Biểu đồ phân cụm 3D (chiếu LDA, vẽ tay bằng canvas, không dùng thư viện ngoài) ----
+  var c3d = {
+    built:false, points:[], clusters:[], byId:{},
+    rotY:0.6, rotX:-0.32, dist:3.3, minDist:1.7, maxDist:6.5,
+    dragging:false, lastX:0, lastY:0, didDrag:false,
+    hoverIdx:null, activeCluster:null, projected:[]
+  };
+
+  function ensureCluster3dBuilt(data){
+    if(c3d.built) return;
+    c3d.clusters = data.clusters || [];
+    c3d.byId = {};
+    data.articles.forEach(function(a){ c3d.byId[a.id] = a; });
+    c3d.points = data.articles.filter(function(a){ return a.pca3; }).map(function(a){
+      var cl = c3d.clusters.filter(function(c){ return c.id===a.cluster_id; })[0];
+      return { id:a.id, x:a.pca3[0], y:a.pca3[1], z:a.pca3[2], color: cl?cl.color:"#9b97a8", cluster_id:a.cluster_id };
+    });
+    document.getElementById("cluster3dCount").textContent = c3d.points.length+" bài · "+c3d.clusters.length+" cụm";
+    var varSum = (data.pca_explained_variance||[]).reduce(function(s,v){return s+v;},0);
+    document.getElementById("cluster3dVariance").textContent =
+      varSum ? "3 trục LDA giải thích ~"+Math.round(varSum*100)+"% mức độ tách biệt giữa các cụm" : "";
+    c3d.built = true;
+  }
+
+  function renderCluster3dLegend(){
+    var el = document.getElementById("legend3d");
+    el.innerHTML = c3d.clusters.map(function(c){
+      var pressed = c3d.activeCluster==null || c3d.activeCluster===c.id;
+      return '<button type="button" data-cluster3d="'+c.id+'" aria-pressed="'+pressed+'">'+
+        '<span class="dot" style="background:'+c.color+'"></span>'+escapeHtml(c.label)+
+        '<span class="cnt">'+c.count+'</span></button>';
+    }).join("");
+    el.querySelectorAll("button[data-cluster3d]").forEach(function(btn){
+      btn.addEventListener("click", function(){
+        var cid = parseInt(btn.getAttribute("data-cluster3d"),10);
+        c3d.activeCluster = (c3d.activeCluster===cid) ? null : cid;
+        renderCluster3dLegend();
+        drawCluster3D();
+      });
+    });
+  }
+
+  function project3d(p, cssW, cssH){
+    // rotate around Y then X
+    var cy = Math.cos(c3d.rotY), sy = Math.sin(c3d.rotY);
+    var x1 = p.x*cy + p.z*sy;
+    var z1 = -p.x*sy + p.z*cy;
+    var cx2 = Math.cos(c3d.rotX), sx2 = Math.sin(c3d.rotX);
+    var y1 = p.y*cx2 - z1*sx2;
+    var z2 = p.y*sx2 + z1*cx2;
+    var zc = z2 + c3d.dist;
+    if(zc < 0.1) zc = 0.1;
+    var f = Math.min(cssW, cssH) * 0.78;
+    var px = (x1/zc) * f + cssW/2;
+    var py = -(y1/zc) * f + cssH/2;
+    return { x:px, y:py, depth:zc };
+  }
+
+  function drawCluster3D(){
+    var canvas = document.getElementById("cluster3dCanvas");
+    if(!canvas) return;
+    var dpr = window.devicePixelRatio || 1;
+    var cssW = canvas.clientWidth || 1100, cssH = 560;
+    if(canvas._dpr !== dpr || canvas._cssW !== cssW){
+      canvas.width = cssW*dpr; canvas.height = cssH*dpr;
+      canvas._cssW = cssW; canvas._dpr = dpr;
+    }
+    var ctx = canvas.getContext("2d");
+    ctx.save();
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.clearRect(0,0,cssW,cssH);
+    // solid background fill so the downloaded PNG looks right outside the page (not transparent)
+    var bgColor = getComputedStyle(canvas.parentElement).backgroundColor;
+    ctx.fillStyle = bgColor;
+    ctx.fillRect(0,0,cssW,cssH);
+
+    // faint axis lines for orientation
+    var axes = [
+      {a:{x:-1.15,y:0,z:0}, b:{x:1.15,y:0,z:0}},
+      {a:{x:0,y:-1.15,z:0}, b:{x:0,y:1.15,z:0}},
+      {a:{x:0,y:0,z:-1.15}, b:{x:0,y:0,z:1.15}}
+    ];
+    ctx.strokeStyle = getComputedStyle(canvas).getPropertyValue("--border").trim() || "#ccc";
+    ctx.lineWidth = 1;
+    axes.forEach(function(ax){
+      var A = project3d(ax.a, cssW, cssH), B = project3d(ax.b, cssW, cssH);
+      ctx.beginPath(); ctx.moveTo(A.x,A.y); ctx.lineTo(B.x,B.y); ctx.stroke();
+    });
+
+    var baseR = Math.min(cssW,cssH)*0.011;
+    var proj = c3d.points.map(function(p){
+      var r = project3d(p, cssW, cssH);
+      return { p:p, x:r.x, y:r.y, depth:r.depth, r: Math.max(2.2, baseR * (2.4/r.depth)) };
+    });
+    proj.sort(function(a,b){ return b.depth - a.depth; }); // far first (painter's algorithm)
+    c3d.projected = proj;
+
+    proj.forEach(function(item){
+      var dim = c3d.activeCluster!=null && item.p.cluster_id!==c3d.activeCluster;
+      var isHover = c3d.hoverIdx!=null && c3d.points[c3d.hoverIdx]===item.p;
+      ctx.beginPath();
+      ctx.arc(item.x, item.y, item.r, 0, Math.PI*2);
+      ctx.fillStyle = item.p.color;
+      ctx.globalAlpha = dim ? 0.12 : 0.92;
+      ctx.fill();
+      if(isHover){
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = getComputedStyle(canvas).getPropertyValue("--fg").trim() || "#000";
+        ctx.globalAlpha = 1; ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    });
+    ctx.restore();
+  }
+
+  function cluster3dHitTest(mx, my){
+    var best=null, bestD=14, bestIdx=null;
+    (c3d.projected||[]).forEach(function(item){
+      var d = Math.hypot(item.x-mx, item.y-my);
+      if(d < Math.max(item.r+5, bestD)){
+        var idx = c3d.points.indexOf(item.p);
+        if(d < bestD || bestIdx===null){ best=item; bestD=d; bestIdx=idx; }
+      }
+    });
+    return bestIdx;
+  }
+
+  function initCluster3dInteraction(){
+    var canvas = document.getElementById("cluster3dCanvas");
+    var tip = document.getElementById("tip3d");
+
+    canvas.addEventListener("pointerdown", function(evt){
+      c3d.dragging = true; c3d.didDrag = false;
+      c3d.lastX = evt.clientX; c3d.lastY = evt.clientY;
+      canvas.classList.add("dragging");
+      try{ canvas.setPointerCapture(evt.pointerId); }catch(e){}
+    });
+    canvas.addEventListener("pointermove", function(evt){
+      var rect = canvas.getBoundingClientRect();
+      var mx = evt.clientX - rect.left, my = evt.clientY - rect.top;
+      if(c3d.dragging){
+        var dx = evt.clientX - c3d.lastX, dy = evt.clientY - c3d.lastY;
+        if(Math.abs(dx)>2 || Math.abs(dy)>2) c3d.didDrag = true;
+        c3d.rotY += dx * 0.006;
+        c3d.rotX += dy * 0.006;
+        c3d.rotX = Math.max(-1.45, Math.min(1.45, c3d.rotX));
+        c3d.lastX = evt.clientX; c3d.lastY = evt.clientY;
+        drawCluster3D();
+        tip.style.opacity = 0;
+        return;
+      }
+      var idx = cluster3dHitTest(mx, my);
+      if(idx !== c3d.hoverIdx){ c3d.hoverIdx = idx; drawCluster3D(); }
+      if(idx!=null){
+        var a = c3d.byId[c3d.points[idx].id];
+        tip.innerHTML = escapeHtml(a.title) + "<br><span style='opacity:.7'>"+escapeHtml(a.cluster_label||"")+" · Điểm "+a.score_total+"</span>";
+        tip.style.opacity = 1;
+        tip.style.left = mx+"px"; tip.style.top = (my-10)+"px";
+        canvas.style.cursor = "pointer";
+      } else {
+        tip.style.opacity = 0;
+        canvas.style.cursor = c3d.dragging ? "grabbing" : "grab";
+      }
+    });
+    window.addEventListener("pointerup", function(evt){
+      if(c3d.dragging){
+        c3d.dragging = false; canvas.classList.remove("dragging");
+        if(!c3d.didDrag){
+          var rect = canvas.getBoundingClientRect();
+          var mx = evt.clientX - rect.left, my = evt.clientY - rect.top;
+          var idx = cluster3dHitTest(mx, my);
+          if(idx!=null){ var a = c3d.byId[c3d.points[idx].id]; if(a) openDetail(a); }
+        }
+      }
+    });
+    canvas.addEventListener("wheel", function(evt){
+      evt.preventDefault();
+      var delta = evt.deltaY > 0 ? 1.08 : 0.92;
+      c3d.dist = Math.max(c3d.minDist, Math.min(c3d.maxDist, c3d.dist*delta));
+      drawCluster3D();
+    }, {passive:false});
+
+    document.getElementById("btnDownload3d").addEventListener("click", function(){
+      var url = canvas.toDataURL("image/png");
+      var link = document.createElement("a");
+      link.href = url;
+      link.download = "decom-phan-cum-3d.png";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    });
+
+    window.addEventListener("resize", function(){ drawCluster3D(); });
+  }
+
+  function renderCluster3D(data){
+    ensureCluster3dBuilt(data);
+    renderCluster3dLegend();
+    drawCluster3D();
+    initCluster3dInteraction();
+  }
+
   function openDetail(a){
     document.getElementById("dTag").textContent = (a.cluster_label ? a.cluster_label+" · " : "")+fmtDate(a.published)+" · "+a.word_count+" từ";
     document.getElementById("dTitle").textContent = a.title;
@@ -815,6 +1039,7 @@ footer.note{margin-top:40px;font-size:12px;color:var(--fg-muted);border-top:1px 
     renderCharts(data.summary);
     renderTable();
     renderGraph();
+    renderCluster3D(data);
     renderClusterLinks(data);
     renderPairs(data.suggested_pairs);
     renderReco(data.summary);
